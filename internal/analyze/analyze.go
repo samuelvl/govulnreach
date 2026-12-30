@@ -606,13 +606,8 @@ func analyzeCandidates(options Options, meta *metadata, candidates map[string]bo
 	// hierarchy graph can follow it. A path is valid only if it starts at that
 	// callee because other paths can reach a method that only has the same name.
 	addSummaryCallbackEdges(chaGraph, callbacks, targetPackages)
-	calleeSearches := make(map[*ssa.Function]map[*ssa.Function]*ssa.Function)
 	for _, boundary := range interfaceBoundaries(reachable, targetPackages) {
-		calleePrevious, searched := calleeSearches[boundary.callee]
-		if !searched {
-			_, calleePrevious = reachableFunctions(chaGraph, []*ssa.Function{boundary.callee})
-			calleeSearches[boundary.callee] = calleePrevious
-		}
+		calleePrevious := boundaryFunctions(refined, chaGraph, boundary)
 		for fn := range calleePrevious {
 			if receiverTypeKey(fn) != boundary.typeKey {
 				continue
@@ -718,6 +713,50 @@ func interfaceBoundaries(reachable map[*ssa.Function]bool, targets map[string]bo
 		}
 	}
 	return boundaries
+}
+
+// boundaryFunctions searches from the callee of boundary. The search follows
+// the refined call graph, the class hierarchy edges of function value calls
+// and the class hierarchy edges into methods of the boundary type. The refined
+// call graph can miss a callee that comes from code without a body, for
+// example an encoder function that sync.OnceValue returns. Other class
+// hierarchy edges of interface calls reach methods that only have the same
+// name as the called method, for example an unmarshaler that the target value
+// does not implement.
+func boundaryFunctions(refined, chaGraph *callgraph.Graph, boundary interfaceBoundary) map[*ssa.Function]*ssa.Function {
+	previous := make(map[*ssa.Function]*ssa.Function)
+	seen := map[*ssa.Function]bool{boundary.callee: true}
+	queue := []*ssa.Function{boundary.callee}
+	for len(queue) > 0 {
+		current := queue[0]
+		queue = queue[1:]
+		var callees []*ssa.Function
+		if node := refined.Nodes[current]; node != nil {
+			for _, edge := range node.Out {
+				callees = append(callees, edge.Callee.Func)
+			}
+		}
+		if node := chaGraph.Nodes[current]; node != nil {
+			for _, edge := range node.Out {
+				if edge.Site == nil {
+					continue
+				}
+				if !edge.Site.Common().IsInvoke() || receiverTypeKey(edge.Callee.Func) == boundary.typeKey {
+					callees = append(callees, edge.Callee.Func)
+				}
+			}
+		}
+		slices.SortFunc(callees, func(a, b *ssa.Function) int { return strings.Compare(functionID(a), functionID(b)) })
+		for _, callee := range callees {
+			if callee == nil || seen[callee] {
+				continue
+			}
+			seen[callee] = true
+			previous[callee] = current
+			queue = append(queue, callee)
+		}
+	}
+	return previous
 }
 
 func valueTypeKey(value ssa.Value, targets map[string]bool) string {

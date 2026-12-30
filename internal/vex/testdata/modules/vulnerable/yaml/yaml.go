@@ -4,7 +4,12 @@ type Node struct{ Value string }
 
 func (n *Node) Encode(v any) error { return nil }
 
-func Unmarshal(data []byte, v any) error { return nil }
+func Unmarshal(data []byte, v any) error {
+	if u, ok := v.(interface{ UnmarshalYAML() error }); ok {
+		return u.UnmarshalYAML()
+	}
+	return nil
+}
 
 type Nodes []*Node
 

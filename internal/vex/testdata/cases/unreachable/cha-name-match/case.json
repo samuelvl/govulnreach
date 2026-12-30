@@ -1,5 +1,5 @@
 {
-  "description": "An interface call to a method with the same name and signature as the vulnerable method calls a different type",
+  "description": "An interface call to a method with the same name and signature as the vulnerable method calls a different type, and the call is in an unmarshaler that the vulnerable value does not implement",
   "source": ".",
   "package": ".",
   "expected": {
