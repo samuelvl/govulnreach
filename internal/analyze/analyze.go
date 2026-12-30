@@ -525,21 +525,31 @@ func analyzeCandidates(options Options, meta *metadata, candidates map[string]bo
 			paths[key] = path
 		}
 	}
+	// The refined call graph cannot follow a target value into a callee that
+	// calls its methods through reflection, for example json.Marshal. The class
+	// hierarchy graph can follow it. A path is valid only if it starts at that
+	// callee because other paths can reach a method that only has the same name.
 	addSummaryCallbackEdges(chaGraph, callbacks, targetPackages)
-	chaReachable, chaPrevious := reachableFunctions(chaGraph, entries)
-	interfaceTypes := interfaceBoundaryTypes(reachable, targetPackages)
-	for fn := range chaReachable {
-		if !interfaceTypes[receiverTypeKey(fn)] {
-			continue
+	calleeSearches := make(map[*ssa.Function]map[*ssa.Function]*ssa.Function)
+	for _, boundary := range interfaceBoundaries(reachable, targetPackages) {
+		calleePrevious, searched := calleeSearches[boundary.callee]
+		if !searched {
+			_, calleePrevious = reachableFunctions(chaGraph, []*ssa.Function{boundary.callee})
+			calleeSearches[boundary.callee] = calleePrevious
 		}
-		pkgPath, symbol := functionName(fn)
-		if !targetPackages[pkgPath] || symbol == "" {
-			continue
-		}
-		key := pkgPath + "\x00" + symbol
-		path := functionPath(chaPrevious, fn)
-		if old := paths[key]; len(path) > 0 && (len(old) == 0 || len(path) < len(old) || len(path) == len(old) && strings.Join(path, "\x00") < strings.Join(old, "\x00")) {
-			paths[key] = path
+		for fn := range calleePrevious {
+			if receiverTypeKey(fn) != boundary.typeKey {
+				continue
+			}
+			pkgPath, symbol := functionName(fn)
+			if !targetPackages[pkgPath] || symbol == "" {
+				continue
+			}
+			key := pkgPath + "\x00" + symbol
+			path := append(functionPath(previous, boundary.caller), functionPath(calleePrevious, fn)...)
+			if old := paths[key]; len(old) == 0 || len(path) < len(old) || len(path) == len(old) && strings.Join(path, "\x00") < strings.Join(old, "\x00") {
+				paths[key] = path
+			}
 		}
 	}
 	analysis := &symbolAnalysis{paths: paths, dynamic: dynamic, reachable: reachable}
@@ -592,8 +602,17 @@ func returnsDispatchValue(signature *types.Signature) bool {
 	return false
 }
 
-func interfaceBoundaryTypes(reachable map[*ssa.Function]bool, targets map[string]bool) map[string]bool {
-	result := make(map[string]bool)
+// interfaceBoundary is a call that gives a value of a target type to a
+// callee that accepts an interface.
+type interfaceBoundary struct {
+	caller  *ssa.Function
+	callee  *ssa.Function
+	typeKey string
+}
+
+func interfaceBoundaries(reachable map[*ssa.Function]bool, targets map[string]bool) []interfaceBoundary {
+	seen := make(map[interfaceBoundary]bool)
+	var boundaries []interfaceBoundary
 	for fn := range reachable {
 		for _, block := range fn.Blocks {
 			for _, instruction := range block.Instrs {
@@ -606,14 +625,16 @@ func interfaceBoundaryTypes(reachable map[*ssa.Function]bool, targets map[string
 					continue
 				}
 				for _, argument := range call.Common().Args {
-					if key := valueTypeKey(argument, targets); key != "" {
-						result[key] = true
+					boundary := interfaceBoundary{caller: fn, callee: callee, typeKey: valueTypeKey(argument, targets)}
+					if boundary.typeKey != "" && !seen[boundary] {
+						seen[boundary] = true
+						boundaries = append(boundaries, boundary)
 					}
 				}
 			}
 		}
 	}
-	return result
+	return boundaries
 }
 
 func valueTypeKey(value ssa.Value, targets map[string]bool) string {

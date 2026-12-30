@@ -1,0 +1,14 @@
+package main
+
+import (
+	"os"
+
+	"example.com/cases/unknown/cha-name-match/encoder"
+	"example.com/vulnerable/yaml"
+)
+
+func main() {
+	var node yaml.Node
+	_ = yaml.Unmarshal(nil, &node)
+	_ = encoder.Write(encoder.New(os.Stdout), node.Value)
+}
