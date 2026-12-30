@@ -1,8 +1,8 @@
 package host
 
 import (
-	"example.com/cases/unknown/plugin-factory-interface/builder"
-	"example.com/cases/unknown/plugin-factory-interface/component"
+	"example.com/cases/reachable/plugin-factory-interface/builder"
+	"example.com/cases/reachable/plugin-factory-interface/component"
 )
 
 func Run(factories []component.Factory) {

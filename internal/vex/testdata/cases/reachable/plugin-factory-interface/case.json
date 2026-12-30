@@ -1,0 +1,15 @@
+{
+  "description": "A plugin component reaches the vulnerable package through a factory interface whose implementation is off the call path",
+  "source": ".",
+  "package": ".",
+  "expected": {
+    "status": "affected",
+    "reachability": "reachable",
+    "call_path_contains": [
+      "example.com/cases/reachable/plugin-factory-interface/host.Run",
+      "parser.WriteJSON"
+    ],
+    "finding_level": "symbol",
+    "finding_outcome": "reachable"
+  }
+}

@@ -1,7 +1,7 @@
 package receiver
 
 import (
-	"example.com/cases/unknown/plugin-factory-interface/component"
+	"example.com/cases/reachable/plugin-factory-interface/component"
 	"example.com/vulnerable/parser"
 )
 

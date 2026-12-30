@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
+	"maps"
 	"os/exec"
 	"slices"
 	"sort"
@@ -192,34 +193,27 @@ func Run(options Options, adv *advisory.Advisory) (*Result, error) {
 	}
 
 	if len(targets) > 0 {
-		paths, dynamic, analyzeErr := analyzeSymbols(options, meta, targetPackages, targets)
+		analysis, analyzeErr := analyzeSymbols(options, meta, targetPackages, targets)
 		if analyzeErr != nil {
 			return nil, analyzeErr
 		}
-		var linked map[string]bool
 		for _, target := range targets {
 			finding := &result.Findings[target.finding]
 			key := target.packagePath + "\x00" + target.symbol
-			if path := paths[key]; len(path) > 0 {
+			if path := analysis.paths[key]; len(path) > 0 {
 				finding.Outcome = _outcomeReachable
 				finding.Detail = "vulnerable symbol is statically reachable"
 				finding.CallPath = path
 				continue
 			}
-			if dynamic[target.packagePath] {
+			if analysis.dynamic[target.packagePath] {
 				finding.Outcome = _outcomeUnknown
 				finding.Detail = "symbol reachability could not be disproved across a dynamic, reflection, or unsafe boundary"
 				continue
 			}
 			// The call graph covers only part of the program. A symbol that the
 			// linker keeps is not proved unreachable because the linker sees all of it.
-			if linked == nil {
-				linked, err = linkedFunctions(options, targetPackages)
-				if err != nil {
-					return nil, err
-				}
-			}
-			if linkedSymbol(linked, target.packagePath, target.symbol) {
+			if linkedSymbol(analysis.linked, target.packagePath, target.symbol) {
 				finding.Outcome = _outcomeUnknown
 				finding.Detail = "the linker keeps the vulnerable symbol in the binary but the call graph has no path to it"
 				continue
@@ -443,20 +437,66 @@ type ssaProgram struct {
 	packages map[string]*ssa.Package
 }
 
-func analyzeSymbols(options Options, meta *metadata, targetPackages map[string]bool, targets []symbolTarget) (map[string][]string, map[string]bool, error) {
+// symbolAnalysis is the result of the call graph analysis of the target
+// symbols. linked has the target functions that the linker keeps. It is set
+// when a target symbol has no call path.
+type symbolAnalysis struct {
+	paths     map[string][]string
+	dynamic   map[string]bool
+	linked    map[string]bool
+	reachable map[*ssa.Function]bool
+}
+
+func analyzeSymbols(options Options, meta *metadata, targetPackages map[string]bool, targets []symbolTarget) (*symbolAnalysis, error) {
 	eligible := candidatePackages(meta, targetPackages)
 	candidates, callbacks, err := sliceCandidates(options.Source, options.environment, meta, eligible, targets)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
+	var linked map[string]bool
+	for {
+		analysis, err := analyzeCandidates(options, meta, candidates, callbacks, targetPackages)
+		if err != nil {
+			return nil, err
+		}
+		unknown := false
+		for _, target := range targets {
+			if len(analysis.paths[target.packagePath+"\x00"+target.symbol]) > 0 {
+				continue
+			}
+			if linked == nil {
+				linked, err = linkedFunctions(options, targetPackages)
+				if err != nil {
+					return nil, err
+				}
+			}
+			if analysis.dynamic[target.packagePath] || linkedSymbol(linked, target.packagePath, target.symbol) {
+				unknown = true
+			}
+		}
+		analysis.linked = linked
+		if !unknown {
+			return analysis, nil
+		}
+		// A symbol that is not proved unreachable can have a path through a
+		// value that a function without a body returns.
+		producers := valueProducerPackages(analysis.reachable, candidates, meta)
+		if len(producers) == 0 {
+			return analysis, nil
+		}
+		maps.Copy(candidates, producers)
+	}
+}
+
+func analyzeCandidates(options Options, meta *metadata, candidates map[string]bool, callbacks *callbackSummary, targetPackages map[string]bool) (*symbolAnalysis, error) {
 	built, err := buildSSA(options.Source, candidates, options.environment)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	entries, err := entryFunctions(built, meta.root.PkgPath)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	chaGraph := cha.CallGraph(built.program)
 	addGlobalFunctionEdges(chaGraph)
@@ -502,7 +542,54 @@ func analyzeSymbols(options Options, meta *metadata, targetPackages map[string]b
 			paths[key] = path
 		}
 	}
-	return paths, dynamic, nil
+	analysis := &symbolAnalysis{paths: paths, dynamic: dynamic, reachable: reachable}
+	return analysis, nil
+}
+
+// valueProducerPackages finds the packages of functions without a body that
+// reachable functions call and that return an interface or a function value.
+// The refined call graph needs their bodies to follow such a value to a later
+// interface or dynamic call. Standard library packages are left out as in the
+// function summary.
+func valueProducerPackages(reachable map[*ssa.Function]bool, candidates map[string]bool, meta *metadata) map[string]bool {
+	producers := make(map[string]bool)
+	for fn := range reachable {
+		for _, block := range fn.Blocks {
+			for _, instruction := range block.Instrs {
+				call, ok := instruction.(ssa.CallInstruction)
+				if !ok {
+					continue
+				}
+				callee := call.Common().StaticCallee()
+				if callee == nil || len(callee.Blocks) > 0 || !returnsDispatchValue(callee.Signature) {
+					continue
+				}
+				pkgPath, _ := functionName(callee)
+				if !candidates[pkgPath] && meta.packages[pkgPath] != nil && !isStdlib(meta, pkgPath) {
+					producers[pkgPath] = true
+				}
+			}
+		}
+	}
+	return producers
+}
+
+// returnsDispatchValue reports if a result of signature is an interface or a
+// function. The error interface does not count because almost every function
+// returns it.
+func returnsDispatchValue(signature *types.Signature) bool {
+	errorType := types.Universe.Lookup("error").Type()
+	for result := range signature.Results().Variables() {
+		resultType := result.Type()
+		if types.Identical(resultType, errorType) {
+			continue
+		}
+		switch resultType.Underlying().(type) {
+		case *types.Interface, *types.Signature:
+			return true
+		}
+	}
+	return false
 }
 
 func interfaceBoundaryTypes(reachable map[*ssa.Function]bool, targets map[string]bool) map[string]bool {

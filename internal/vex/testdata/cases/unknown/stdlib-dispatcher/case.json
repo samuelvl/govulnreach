@@ -1,5 +1,5 @@
 {
-  "description": "A plugin component reaches the vulnerable package through a factory interface that the refined call graph cannot resolve",
+  "description": "A library that does not import the vulnerable package gives a plugin value to a standard library function that calls it through an interface",
   "source": ".",
   "package": ".",
   "expected": {
