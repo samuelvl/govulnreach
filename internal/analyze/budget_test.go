@@ -30,8 +30,8 @@ var budgetPrograms = []struct {
 	{name: "plugin host with 40 unreachable plugins", generate: pluginHost(40, false), wantMaxMallocs: 190_000, wantMaxBytes: 22_700_000},
 	{name: "call chain of 10 packages", generate: callChain(10), wantMaxMallocs: 267_000, wantMaxBytes: 24_000_000},
 	{name: "call chain of 40 packages", generate: callChain(40), wantMaxMallocs: 304_000, wantMaxBytes: 26_100_000},
-	{name: "program with 10 writers of the same method", generate: sameMethodWriters(10), wantMaxMallocs: 435_000, wantMaxBytes: 36_000_000},
-	{name: "program with 40 writers of the same method", generate: sameMethodWriters(40), wantMaxMallocs: 468_000, wantMaxBytes: 38_900_000},
+	{name: "program with 10 writers of the same method", generate: sameMethodWriters(10), wantMaxMallocs: 664_000, wantMaxBytes: 53_000_000},
+	{name: "program with 40 writers of the same method", generate: sameMethodWriters(40), wantMaxMallocs: 707_000, wantMaxBytes: 56_500_000},
 }
 
 func TestRunBudget(t *testing.T) {

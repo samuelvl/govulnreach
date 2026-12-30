@@ -1,0 +1,15 @@
+{
+  "description": "A standard library function calls an interface method whose parameter names differ from the names in the implementation",
+  "source": ".",
+  "package": ".",
+  "expected": {
+    "status": "affected",
+    "reachability": "reachable",
+    "call_path_contains": [
+      "fmt.Fprint",
+      "parser.WriteJSON"
+    ],
+    "finding_level": "symbol",
+    "finding_outcome": "reachable"
+  }
+}

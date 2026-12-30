@@ -1,6 +1,7 @@
 package analyze
 
 import (
+	"bytes"
 	"fmt"
 	"go/token"
 	"go/types"
@@ -505,11 +506,29 @@ func methodSummaryKey(name string, signature *types.Signature) string {
 	return name + "\x00" + signatureSummaryKey(signature)
 }
 
+// signatureSummaryKey uses only the parameter and result types. An interface
+// method and its implementations can use different parameter names.
 func signatureSummaryKey(signature *types.Signature) string {
 	if signature == nil {
 		return ""
 	}
-	return types.TypeString(signature, packageQualifier)
+	var key bytes.Buffer
+	writeTupleTypes(&key, signature.Params())
+	if signature.Variadic() {
+		key.WriteString("...")
+	}
+	key.WriteString(" -> ")
+	writeTupleTypes(&key, signature.Results())
+	return key.String()
+}
+
+func writeTupleTypes(key *bytes.Buffer, tuple *types.Tuple) {
+	for i := range tuple.Len() {
+		if i > 0 {
+			key.WriteString(", ")
+		}
+		types.WriteType(key, tuple.At(i).Type(), packageQualifier)
+	}
 }
 
 func packageQualifier(pkg *types.Package) string {
