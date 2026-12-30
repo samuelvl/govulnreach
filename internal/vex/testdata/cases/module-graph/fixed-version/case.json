@@ -1,0 +1,12 @@
+{
+  "description": "A local replacement overrides a required version outside the affected range",
+  "source": "app",
+  "package": ".",
+  "expected": {
+    "status": "under_investigation",
+    "reachability": "unknown",
+    "finding_level": "module",
+    "finding_outcome": "unknown",
+    "justification": ""
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "description": "Synthetic reachable/easyjson-adapter behavior case",
+  "source": ".",
+  "package": ".",
+  "expected": {
+    "status": "affected",
+    "reachability": "reachable",
+    "call_path_contains": [
+      "easyjson.MapItem.MarshalEasyJSON"
+    ],
+    "finding_level": "symbol",
+    "finding_outcome": "reachable"
+  }
+}

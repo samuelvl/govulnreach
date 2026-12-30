@@ -1,0 +1,13 @@
+{
+  "schema_version": "1.9.0",
+  "id": "GO-TEST-ADVISORY-LEVEL-MODULE-PRESENT",
+  "summary": "Synthetic advisory for advisory-level/module-present",
+  "affected": [
+    {
+      "package": {
+        "ecosystem": "Go",
+        "name": "example.com/vulnerable"
+      }
+    }
+  ]
+}

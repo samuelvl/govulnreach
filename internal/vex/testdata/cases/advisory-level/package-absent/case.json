@@ -1,0 +1,12 @@
+{
+  "description": "Synthetic advisory-level/package-absent behavior case",
+  "source": "app",
+  "package": ".",
+  "expected": {
+    "status": "not_affected",
+    "reachability": "unreachable",
+    "justification": "code_not_present",
+    "finding_level": "package",
+    "finding_outcome": "absent"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "description": "Synthetic unreachable/test-only behavior case",
+  "source": ".",
+  "package": ".",
+  "expected": {
+    "status": "not_affected",
+    "reachability": "unreachable",
+    "justification": "code_not_reachable",
+    "finding_level": "symbol",
+    "finding_outcome": "unreachable"
+  }
+}

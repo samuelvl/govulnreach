@@ -1,0 +1,11 @@
+{
+  "description": "Synthetic advisory-level/package-present behavior case",
+  "source": "app",
+  "package": ".",
+  "expected": {
+    "status": "affected",
+    "reachability": "package_reachable",
+    "finding_level": "package",
+    "finding_outcome": "package_reachable"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "description": "Synthetic reachable/direct-read behavior case",
+  "source": ".",
+  "package": ".",
+  "expected": {
+    "status": "affected",
+    "reachability": "reachable",
+    "call_path_contains": [
+      "parser.ReadJSON"
+    ],
+    "finding_level": "symbol",
+    "finding_outcome": "reachable"
+  }
+}

@@ -1,4 +1,4 @@
 govulnreach
 e2e/**
-*.json
+/*.json
 

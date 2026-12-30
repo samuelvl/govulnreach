@@ -1,0 +1,14 @@
+{
+  "description": "Synthetic reachable/implicit-unmarshal behavior case",
+  "source": ".",
+  "package": ".",
+  "expected": {
+    "status": "affected",
+    "reachability": "reachable",
+    "call_path_contains": [
+      "parser.JSONMapSlice.UnmarshalJSON"
+    ],
+    "finding_level": "symbol",
+    "finding_outcome": "reachable"
+  }
+}

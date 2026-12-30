@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.9.0",
+  "id": "GO-TEST-ADVISORY-LEVEL-PACKAGE-PRESENT",
+  "summary": "Synthetic advisory for advisory-level/package-present",
+  "affected": [
+    {
+      "package": {
+        "ecosystem": "Go",
+        "name": "example.com/vulnerable"
+      },
+      "ecosystem_specific": {
+        "imports": [
+          {
+            "path": "example.com/vulnerable/parser"
+          }
+        ]
+      }
+    }
+  ]
+}

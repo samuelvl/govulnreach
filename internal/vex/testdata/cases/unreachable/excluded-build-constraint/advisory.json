@@ -1,0 +1,36 @@
+{
+  "schema_version": "1.9.0",
+  "id": "GO-TEST-UNREACHABLE-EXCLUDED-BUILD-CONSTRAINT",
+  "summary": "Synthetic advisory for unreachable/excluded-build-constraint",
+  "affected": [
+    {
+      "package": {
+        "ecosystem": "Go",
+        "name": "example.com/vulnerable"
+      },
+      "ranges": [
+        {
+          "type": "SEMVER",
+          "events": [
+            {
+              "introduced": "0"
+            },
+            {
+              "fixed": "0.2.0"
+            }
+          ]
+        }
+      ],
+      "ecosystem_specific": {
+        "imports": [
+          {
+            "path": "example.com/vulnerable/parser",
+            "symbols": [
+              "WriteJSON"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

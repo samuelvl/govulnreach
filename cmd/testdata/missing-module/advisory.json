@@ -1,0 +1,26 @@
+{
+  "schema_version": "1.9.0",
+  "id": "GO-TEST-MODULE-GRAPH-MISSING-MODULE",
+  "summary": "Synthetic advisory for module-graph/missing-module",
+  "affected": [
+    {
+      "package": {
+        "ecosystem": "Go",
+        "name": "example.com/vulnerable"
+      },
+      "ranges": [
+        {
+          "type": "SEMVER",
+          "events": [
+            {
+              "introduced": "0"
+            },
+            {
+              "fixed": "0.2.0"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

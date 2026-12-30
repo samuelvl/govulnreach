@@ -1,0 +1,11 @@
+{
+  "description": "Synthetic unknown/unsafe behavior case",
+  "source": ".",
+  "package": ".",
+  "expected": {
+    "status": "under_investigation",
+    "reachability": "unknown",
+    "finding_level": "symbol",
+    "finding_outcome": "unknown"
+  }
+}

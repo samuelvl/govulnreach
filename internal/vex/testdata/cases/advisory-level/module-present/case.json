@@ -1,0 +1,11 @@
+{
+  "description": "Synthetic advisory-level/module-present behavior case",
+  "source": "app",
+  "package": ".",
+  "expected": {
+    "status": "affected",
+    "reachability": "module_reachable",
+    "finding_level": "module",
+    "finding_outcome": "module_present"
+  }
+}
