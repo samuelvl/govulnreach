@@ -1,7 +1,7 @@
 {
   "schema_version": "1.9.0",
-  "id": "GO-TEST-UNKNOWN-CHA-NAME-MATCH",
-  "summary": "Synthetic advisory for unknown/cha-name-match",
+  "id": "GO-TEST-UNKNOWN-TARGET-VALUE-ESCAPES",
+  "summary": "Synthetic advisory for unknown/target-value-escapes",
   "affected": [
     {
       "package": {
@@ -26,7 +26,7 @@
           {
             "path": "example.com/vulnerable/yaml",
             "symbols": [
-              "Node.Encode"
+              "Nodes.Less"
             ]
           }
         ]

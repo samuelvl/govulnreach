@@ -3,7 +3,7 @@ package main
 import (
 	"os"
 
-	"example.com/cases/unknown/cha-name-match/encoder"
+	"example.com/cases/unreachable/cha-name-match/encoder"
 	"example.com/vulnerable/yaml"
 )
 

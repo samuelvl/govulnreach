@@ -3,9 +3,10 @@
   "source": ".",
   "package": ".",
   "expected": {
-    "status": "under_investigation",
-    "reachability": "unknown",
+    "status": "not_affected",
+    "reachability": "unreachable",
+    "justification": "code_not_reachable",
     "finding_level": "symbol",
-    "finding_outcome": "unknown"
+    "finding_outcome": "unreachable"
   }
 }

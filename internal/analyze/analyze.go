@@ -211,9 +211,7 @@ func Run(options Options, adv *advisory.Advisory) (*Result, error) {
 				finding.Detail = "symbol reachability could not be disproved across a dynamic, reflection, or unsafe boundary"
 				continue
 			}
-			// The call graph covers only part of the program. A symbol that the
-			// linker keeps is not proved unreachable because the linker sees all of it.
-			if linkedSymbol(analysis.linked, target.packagePath, target.symbol) {
+			if analysis.untracked[key] {
 				finding.Outcome = _outcomeUnknown
 				finding.Detail = "the linker keeps the vulnerable symbol in the binary but the call graph has no path to it"
 				continue
@@ -438,13 +436,22 @@ type ssaProgram struct {
 }
 
 // symbolAnalysis is the result of the call graph analysis of the target
-// symbols. linked has the target functions that the linker keeps. It is set
-// when a target symbol has no call path.
+// symbols. untracked has the target symbols without a call path that the
+// linker keeps and that code without a body can call.
 type symbolAnalysis struct {
 	paths     map[string][]string
 	dynamic   map[string]bool
-	linked    map[string]bool
+	untracked map[string]bool
+}
+
+// candidateAnalysis is the result of one analysis of the candidate packages.
+type candidateAnalysis struct {
+	program   *ssa.Program
+	refined   *callgraph.Graph
+	cha       *callgraph.Graph
 	reachable map[*ssa.Function]bool
+	paths     map[string][]string
+	dynamic   map[string]bool
 }
 
 func analyzeSymbols(options Options, meta *metadata, targetPackages map[string]bool, targets []symbolTarget) (*symbolAnalysis, error) {
@@ -455,13 +462,19 @@ func analyzeSymbols(options Options, meta *metadata, targetPackages map[string]b
 	}
 	var linked map[string]bool
 	for {
-		analysis, err := analyzeCandidates(options, meta, candidates, callbacks, targetPackages)
+		candidate, err := analyzeCandidates(options, meta, candidates, callbacks, targetPackages)
 		if err != nil {
 			return nil, err
 		}
 		unknown := false
+		kept := make(map[string]bool)
 		for _, target := range targets {
-			if len(analysis.paths[target.packagePath+"\x00"+target.symbol]) > 0 {
+			key := target.packagePath + "\x00" + target.symbol
+			if len(candidate.paths[key]) > 0 {
+				continue
+			}
+			if candidate.dynamic[target.packagePath] {
+				unknown = true
 				continue
 			}
 			if linked == nil {
@@ -470,17 +483,21 @@ func analyzeSymbols(options Options, meta *metadata, targetPackages map[string]b
 					return nil, err
 				}
 			}
-			if analysis.dynamic[target.packagePath] || linkedSymbol(linked, target.packagePath, target.symbol) {
-				unknown = true
+			if linkedSymbol(linked, target.packagePath, target.symbol) {
+				kept[key] = true
 			}
 		}
-		analysis.linked = linked
-		if !unknown {
+		analysis := &symbolAnalysis{
+			paths:     candidate.paths,
+			dynamic:   candidate.dynamic,
+			untracked: untrackedTargets(candidate.program, candidate.reachable, candidate.refined, candidate.cha, eligible, kept),
+		}
+		if !unknown && len(analysis.untracked) == 0 {
 			return analysis, nil
 		}
 		// A symbol that is not proved unreachable can have a path through a
 		// value that a function without a body returns.
-		producers := valueProducerPackages(analysis.reachable, candidates, meta)
+		producers := valueProducerPackages(candidate.reachable, candidates, meta)
 		if len(producers) == 0 {
 			return analysis, nil
 		}
@@ -488,7 +505,7 @@ func analyzeSymbols(options Options, meta *metadata, targetPackages map[string]b
 	}
 }
 
-func analyzeCandidates(options Options, meta *metadata, candidates map[string]bool, callbacks *callbackSummary, targetPackages map[string]bool) (*symbolAnalysis, error) {
+func analyzeCandidates(options Options, meta *metadata, candidates map[string]bool, callbacks *callbackSummary, targetPackages map[string]bool) (*candidateAnalysis, error) {
 	built, err := buildSSA(options.Source, candidates, options.environment)
 	if err != nil {
 		return nil, err
@@ -552,7 +569,14 @@ func analyzeCandidates(options Options, meta *metadata, candidates map[string]bo
 			}
 		}
 	}
-	analysis := &symbolAnalysis{paths: paths, dynamic: dynamic, reachable: reachable}
+	analysis := &candidateAnalysis{
+		program:   built.program,
+		refined:   refined,
+		cha:       chaGraph,
+		reachable: reachable,
+		paths:     paths,
+		dynamic:   dynamic,
+	}
 	return analysis, nil
 }
 

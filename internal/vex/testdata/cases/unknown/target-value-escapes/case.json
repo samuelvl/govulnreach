@@ -1,0 +1,11 @@
+{
+  "description": "A value of the vulnerable type goes into a library without a body that calls the vulnerable method through a standard library interface",
+  "source": ".",
+  "package": ".",
+  "expected": {
+    "status": "under_investigation",
+    "reachability": "unknown",
+    "finding_level": "symbol",
+    "finding_outcome": "unknown"
+  }
+}
