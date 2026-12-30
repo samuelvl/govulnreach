@@ -14,6 +14,7 @@ Follow these steps to update the Go version of this repository.
 
    ```bash
    GOTOOLCHAIN=go1.X.Y go mod edit -go=1.X.Y
+   GOTOOLCHAIN=go1.X.Y go mod edit -go=1.X.Y tools/go.mod
    ```
 
 3. Update `golang.org/x/tools` and `golang.org/x/mod` to their latest versions. The `go/packages` and `go/ssa` packages must support the language version of the analyzed source:
@@ -23,15 +24,9 @@ Follow these steps to update the Go version of this repository.
    go mod tidy
    ```
 
+4. Update the performance budgets. The allocation counts change with the Go version. Follow [Update the budgets](internal/analyze/README.md#update-the-budgets).
+
 ## Testing
-
-Each change to analysis results needs a behavior case. Follow `internal/vex/testdata/README.md` to add one. For a bug, make sure that the case fails before the fix.
-
-During normal work, run only the tests that the change affects and the tests that it adds. For example, run one behavior fixture:
-
-```bash
-go test ./internal/vex -run 'TestBehaviorFixtures/reachable/interface-dispatch'
-```
 
 Before you commit or open a pull request, run the full regression check:
 
@@ -39,4 +34,18 @@ Before you commit or open a pull request, run the full regression check:
 go vet ./...
 go test -count=1 ./...
 ```
+
+While you develop a change, run only the tests that cover it: the tests of each package that you changed and the tests that you added. For example, run one behavior case:
+
+```bash
+go test ./internal/vex -run 'TestBehaviorFixtures/reachable/interface-dispatch'
+```
+
+### Behavior cases
+
+Each change to analysis results needs a behavior case. Follow [`internal/vex/testdata/README.md`](internal/vex/testdata/README.md) to add one. For a bug, make sure that the case fails before the fix.
+
+### Performance budgets
+
+Each change to the analyzer must stay within the performance budgets. Follow [`internal/analyze/README.md`](internal/analyze/README.md) to check and update them.
 
