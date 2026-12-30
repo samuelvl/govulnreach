@@ -1,0 +1,15 @@
+{
+  "description": "A standard library hub gives a shorter summary path through a method that is never called than the real path through a plugin host",
+  "source": ".",
+  "package": ".",
+  "expected": {
+    "status": "affected",
+    "reachability": "reachable",
+    "call_path_contains": [
+      "example.com/cases/reachable/hub-shortcut/host.Run",
+      "parser.WriteJSON"
+    ],
+    "finding_level": "symbol",
+    "finding_outcome": "reachable"
+  }
+}

@@ -456,10 +456,12 @@ type candidateAnalysis struct {
 
 func analyzeSymbols(options Options, meta *metadata, targetPackages map[string]bool, targets []symbolTarget) (*symbolAnalysis, error) {
 	eligible := candidatePackages(meta, targetPackages)
-	candidates, callbacks, err := sliceCandidates(options.Source, options.environment, meta, eligible, targets)
+	slice, err := newSummarySlice(options.Source, options.environment, meta, eligible, targets)
 	if err != nil {
 		return nil, err
 	}
+	candidates := slice.candidates()
+	callbacks := slice.callbacks()
 	var linked map[string]bool
 	for {
 		candidate, err := analyzeCandidates(options, meta, candidates, callbacks, targetPackages)
@@ -496,13 +498,70 @@ func analyzeSymbols(options Options, meta *metadata, targetPackages map[string]b
 			return analysis, nil
 		}
 		// A symbol that is not proved unreachable can have a path through a
-		// value that a function without a body returns.
-		producers := valueProducerPackages(candidate.reachable, candidates, meta)
-		if len(producers) == 0 {
+		// value that a function without a body returns or through a summary
+		// path that the refined call graph does not refute.
+		added := valueProducerPackages(candidate.reachable, candidates, meta)
+		if err := slice.refine(provedCallees(candidate.refined, candidate.reachable)); err != nil {
+			return nil, err
+		}
+		for pkgPath := range slice.candidates() {
+			if !candidates[pkgPath] {
+				added[pkgPath] = true
+			}
+		}
+		if len(added) == 0 {
 			return analysis, nil
 		}
-		maps.Copy(candidates, producers)
+		maps.Copy(candidates, added)
 	}
+}
+
+// provedCallees gives the callees of the reachable functions whose interface
+// and dynamic calls all have a callee in graph. A function without such calls
+// is left out because the summary already has its callees. Functions with the
+// same identifier, for example instances of a generic function, count as one.
+func provedCallees(graph *callgraph.Graph, reachable map[*ssa.Function]bool) map[string]map[string]bool {
+	proved := make(map[string]map[string]bool)
+	unresolved := make(map[string]bool)
+	for fn := range reachable {
+		node := graph.Nodes[fn]
+		if node == nil {
+			continue
+		}
+		resolved := make(map[ssa.CallInstruction]bool, len(node.Out))
+		for _, edge := range node.Out {
+			resolved[edge.Site] = true
+		}
+		dispatch := false
+		complete := true
+		for _, block := range fn.Blocks {
+			for _, instruction := range block.Instrs {
+				call, ok := instruction.(ssa.CallInstruction)
+				if !ok || call.Common().StaticCallee() != nil {
+					continue
+				}
+				if _, ok := call.Common().Value.(*ssa.Builtin); ok {
+					continue
+				}
+				dispatch = true
+				complete = complete && resolved[call]
+			}
+		}
+		id := functionID(fn)
+		if !complete {
+			unresolved[id] = true
+		}
+		if !dispatch || !complete {
+			continue
+		}
+		for _, edge := range node.Out {
+			addStringEdge(proved, id, functionID(edge.Callee.Func))
+		}
+	}
+	for id := range unresolved {
+		delete(proved, id)
+	}
+	return proved
 }
 
 func analyzeCandidates(options Options, meta *metadata, candidates map[string]bool, callbacks *callbackSummary, targetPackages map[string]bool) (*candidateAnalysis, error) {

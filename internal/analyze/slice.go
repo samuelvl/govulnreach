@@ -32,6 +32,9 @@ type functionSummary struct {
 	invokedParams map[string]map[int]bool
 	targetIDs     map[string][]string
 	targetSets    map[string]map[string]bool
+	// proved has the callees of functions whose interface and dynamic calls
+	// the refined call graph resolves.
+	proved map[string]map[string]bool
 }
 
 type callbackSummary struct {
@@ -39,40 +42,79 @@ type callbackSummary struct {
 	invokedParams map[string]map[int]bool
 }
 
-func sliceCandidates(source string, environment []string, meta *metadata, eligible map[string]bool, targets []symbolTarget) (map[string]bool, *callbackSummary, error) {
-	summary := newFunctionSummary(targets)
-	summarized := summaryPackages(meta, eligible)
-	if err := summary.addPackages(source, environment, meta, summarized); err != nil {
-		return nil, nil, err
-	}
+// summarySlice keeps the function summary between the analysis rounds. Each
+// round refines the summary with the callees that the refined call graph
+// proves.
+type summarySlice struct {
+	summary     *functionSummary
+	source      string
+	environment []string
+	meta        *metadata
+	eligible    map[string]bool
+	summarized  map[string]bool
+	entries     []string
+	targets     []symbolTarget
+}
 
-	entries := []string{meta.root.PkgPath + ".main", meta.root.PkgPath + ".init"}
-	// A package that does not import a target package can still call target code
-	// through an interface or a function value, for example a plugin host that
-	// starts components. Summarize such packages until every target has a path
-	// or no reachable function is left without a summary.
-	for !summary.reachesAll(entries, targets) {
-		frontier := summary.frontierPackages(entries, summarized, meta)
+func newSummarySlice(source string, environment []string, meta *metadata, eligible map[string]bool, targets []symbolTarget) (*summarySlice, error) {
+	s := &summarySlice{
+		summary:     newFunctionSummary(targets),
+		source:      source,
+		environment: environment,
+		meta:        meta,
+		eligible:    eligible,
+		summarized:  summaryPackages(meta, eligible),
+		entries:     []string{meta.root.PkgPath + ".main", meta.root.PkgPath + ".init"},
+		targets:     targets,
+	}
+	if err := s.summary.addPackages(source, environment, meta, s.summarized); err != nil {
+		return nil, err
+	}
+	if err := s.expand(); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// expand summarizes more packages until every target has a path or no
+// reachable function is left without a summary. A package that does not
+// import a target package can still call target code through an interface or
+// a function value, for example a plugin host that starts components.
+func (s *summarySlice) expand() error {
+	for !s.summary.reachesAll(s.entries, s.targets) {
+		frontier := s.summary.frontierPackages(s.entries, s.summarized, s.meta)
 		if len(frontier) == 0 {
-			break
+			return nil
 		}
-		if err := summary.addPackages(source, environment, meta, frontier); err != nil {
-			return nil, nil, err
+		if err := s.summary.addPackages(s.source, s.environment, s.meta, frontier); err != nil {
+			return err
 		}
-		maps.Copy(summarized, frontier)
+		maps.Copy(s.summarized, frontier)
 	}
+	return nil
+}
 
-	candidates := map[string]bool{meta.root.PkgPath: true}
-	for _, target := range targets {
+// refine replaces the interface and dynamic calls of the functions in proved
+// with the callees that the refined call graph resolves. A summary path that
+// the refined call graph refutes then gives way to the next path.
+func (s *summarySlice) refine(proved map[string]map[string]bool) error {
+	s.summary.proved = proved
+	return s.expand()
+}
+
+func (s *summarySlice) candidates() map[string]bool {
+	summary := s.summary
+	candidates := map[string]bool{s.meta.root.PkgPath: true}
+	for _, target := range s.targets {
 		candidates[target.packagePath] = true
 		targetID := target.packagePath + "." + target.symbol
 		for mode := range 3 {
-			path := summary.shortestPath(entries, targetID, mode)
+			path := summary.shortestPath(s.entries, targetID, mode)
 			if len(path) == 0 {
 				continue
 			}
 			for _, id := range path {
-				if eligible[summary.packageOf[id]] || mode == 2 && meta.packages[summary.packageOf[id]] != nil {
+				if s.eligible[summary.packageOf[id]] || mode == 2 && s.meta.packages[summary.packageOf[id]] != nil {
 					candidates[summary.packageOf[id]] = true
 				}
 				// A static callee of a path function can produce the value of a
@@ -81,7 +123,7 @@ func sliceCandidates(source string, environment []string, meta *metadata, eligib
 				// library bodies add interface calls such as io.Writer.Write that
 				// the class hierarchy fallback resolves to unrelated methods.
 				for callee := range summary.edges[id] {
-					if pkgPath := summary.packageOf[callee]; summarized[pkgPath] && !isStdlib(meta, pkgPath) {
+					if pkgPath := summary.packageOf[callee]; s.summarized[pkgPath] && !isStdlib(s.meta, pkgPath) {
 						candidates[pkgPath] = true
 					}
 				}
@@ -89,15 +131,14 @@ func sliceCandidates(source string, environment []string, meta *metadata, eligib
 			break
 		}
 	}
-	paths := make([]string, 0, len(candidates))
-	for path := range candidates {
-		paths = append(paths, path)
+	return candidates
+}
+
+func (s *summarySlice) callbacks() *callbackSummary {
+	return &callbackSummary{
+		invokedFields: s.summary.invokedFields,
+		invokedParams: s.summary.invokedParams,
 	}
-	sort.Strings(paths)
-	return candidates, &callbackSummary{
-		invokedFields: summary.invokedFields,
-		invokedParams: summary.invokedParams,
-	}, nil
 }
 
 func summaryPackages(meta *metadata, eligible map[string]bool) map[string]bool {
@@ -414,7 +455,11 @@ func (s *functionSummary) successors(current string, mode int) []string {
 			next[id] = true
 		}
 	}
-	if mode >= 2 {
+	if callees, ok := s.proved[current]; ok && mode >= 2 {
+		for id := range callees {
+			next[id] = true
+		}
+	} else if mode >= 2 {
 		for key := range s.invokeKeys[current] {
 			for id := range s.methods[key] {
 				next[id] = true

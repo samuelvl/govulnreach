@@ -133,13 +133,14 @@ func TestSliceCandidates(t *testing.T) {
 				t.Fatal(err)
 			}
 			targetPackages := map[string]bool{targetPackage: true}
-			candidates, _, err := sliceCandidates(source, nil, meta, candidatePackages(meta, targetPackages), []symbolTarget{{
+			slice, err := newSummarySlice(source, nil, meta, candidatePackages(meta, targetPackages), []symbolTarget{{
 				packagePath: targetPackage,
 				symbol:      "WriteJSON",
 			}})
 			if err != nil {
 				t.Fatal(err)
 			}
+			candidates := slice.candidates()
 			if candidates[tt.packagePath] != tt.want {
 				t.Fatalf("candidate %s = %t, want %t", tt.packagePath, candidates[tt.packagePath], tt.want)
 			}
@@ -155,13 +156,14 @@ func TestStoredCallbackSummary(t *testing.T) {
 		t.Fatal(err)
 	}
 	targetPackages := map[string]bool{targetPackage: true}
-	_, callbacks, err := sliceCandidates(source, nil, meta, candidatePackages(meta, targetPackages), []symbolTarget{{
+	slice, err := newSummarySlice(source, nil, meta, candidatePackages(meta, targetPackages), []symbolTarget{{
 		packagePath: targetPackage,
 		symbol:      "WriteJSON",
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
+	callbacks := slice.callbacks()
 	const runField = "example.com/reachability/callbackstore\x00Command\x00Run"
 	if !callbacks.invokedFields[runField] {
 		t.Fatalf("invoked fields = %#v, want %q", callbacks.invokedFields, runField)
@@ -176,13 +178,14 @@ func TestCallbackParameterSummary(t *testing.T) {
 		t.Fatal(err)
 	}
 	targetPackages := map[string]bool{targetPackage: true}
-	_, callbacks, err := sliceCandidates(source, nil, meta, candidatePackages(meta, targetPackages), []symbolTarget{{
+	slice, err := newSummarySlice(source, nil, meta, candidatePackages(meta, targetPackages), []symbolTarget{{
 		packagePath: targetPackage,
 		symbol:      "WriteJSON",
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
+	callbacks := slice.callbacks()
 	const runFunction = "example.com/reachability/callbackhelper.Run"
 	if !callbacks.invokedParams[runFunction][0] {
 		t.Fatalf("invoked parameters = %#v, want parameter 0 of %q", callbacks.invokedParams, runFunction)
