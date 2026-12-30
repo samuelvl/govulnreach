@@ -24,10 +24,10 @@ var budgetPrograms = []struct {
 	wantMaxMallocs uint64
 	wantMaxBytes   uint64
 }{
-	{name: "plugin host with 10 reachable plugins", generate: pluginHost(10, true), wantMaxMallocs: 96_000, wantMaxBytes: 13_400_000},
-	{name: "plugin host with 40 reachable plugins", generate: pluginHost(40, true), wantMaxMallocs: 135_000, wantMaxBytes: 16_000_000},
-	{name: "plugin host with 10 unreachable plugins", generate: pluginHost(10, false), wantMaxMallocs: 95_000, wantMaxBytes: 12_700_000},
-	{name: "plugin host with 40 unreachable plugins", generate: pluginHost(40, false), wantMaxMallocs: 135_000, wantMaxBytes: 16_000_000},
+	{name: "plugin host with 10 reachable plugins", generate: pluginHost(10, true), wantMaxMallocs: 190_000, wantMaxBytes: 24_000_000},
+	{name: "plugin host with 40 reachable plugins", generate: pluginHost(40, true), wantMaxMallocs: 263_000, wantMaxBytes: 28_700_000},
+	{name: "plugin host with 10 unreachable plugins", generate: pluginHost(10, false), wantMaxMallocs: 147_000, wantMaxBytes: 19_200_000},
+	{name: "plugin host with 40 unreachable plugins", generate: pluginHost(40, false), wantMaxMallocs: 190_000, wantMaxBytes: 22_700_000},
 	{name: "call chain of 10 packages", generate: callChain(10), wantMaxMallocs: 267_000, wantMaxBytes: 24_000_000},
 	{name: "call chain of 40 packages", generate: callChain(40), wantMaxMallocs: 304_000, wantMaxBytes: 26_100_000},
 	{name: "program with 10 writers of the same method", generate: sameMethodWriters(10), wantMaxMallocs: 435_000, wantMaxBytes: 36_000_000},

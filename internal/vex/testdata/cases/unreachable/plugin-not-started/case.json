@@ -1,0 +1,12 @@
+{
+  "description": "A host package creates a plugin component that calls the vulnerable package but never starts it",
+  "source": ".",
+  "package": ".",
+  "expected": {
+    "status": "not_affected",
+    "reachability": "unreachable",
+    "justification": "code_not_reachable",
+    "finding_level": "symbol",
+    "finding_outcome": "unreachable"
+  }
+}

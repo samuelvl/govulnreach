@@ -1,0 +1,15 @@
+{
+  "description": "A host package that does not import the vulnerable package starts a plugin component that calls it",
+  "source": ".",
+  "package": ".",
+  "expected": {
+    "status": "affected",
+    "reachability": "reachable",
+    "call_path_contains": [
+      "example.com/cases/reachable/plugin-dispatch/host.Run",
+      "parser.WriteJSON"
+    ],
+    "finding_level": "symbol",
+    "finding_outcome": "reachable"
+  }
+}

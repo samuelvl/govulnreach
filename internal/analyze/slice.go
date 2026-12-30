@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
+	"maps"
 	"runtime/debug"
 	"slices"
 	"sort"
@@ -39,14 +40,27 @@ type callbackSummary struct {
 
 func sliceCandidates(source string, environment []string, meta *metadata, eligible map[string]bool, targets []symbolTarget) (map[string]bool, *callbackSummary, error) {
 	summary := newFunctionSummary(targets)
-	for _, batch := range summaryBatches(meta, summaryPackages(meta, eligible)) {
-		if err := summary.addBatch(source, environment, batch); err != nil {
-			return nil, nil, fmt.Errorf("build function summary: %w", err)
-		}
-		debug.FreeOSMemory()
+	summarized := summaryPackages(meta, eligible)
+	if err := summary.addPackages(source, environment, meta, summarized); err != nil {
+		return nil, nil, err
 	}
 
 	entries := []string{meta.root.PkgPath + ".main", meta.root.PkgPath + ".init"}
+	// A package that does not import a target package can still call target code
+	// through an interface or a function value, for example a plugin host that
+	// starts components. Summarize such packages until every target has a path
+	// or no reachable function is left without a summary.
+	for !summary.reachesAll(entries, targets) {
+		frontier := summary.frontierPackages(entries, summarized, meta)
+		if len(frontier) == 0 {
+			break
+		}
+		if err := summary.addPackages(source, environment, meta, frontier); err != nil {
+			return nil, nil, err
+		}
+		maps.Copy(summarized, frontier)
+	}
+
 	candidates := map[string]bool{meta.root.PkgPath: true}
 	for _, target := range targets {
 		candidates[target.packagePath] = true
@@ -59,6 +73,16 @@ func sliceCandidates(source string, environment []string, meta *metadata, eligib
 			for _, id := range path {
 				if eligible[summary.packageOf[id]] || mode == 2 && meta.packages[summary.packageOf[id]] != nil {
 					candidates[summary.packageOf[id]] = true
+				}
+				// A static callee of a path function can produce the value of a
+				// later interface or dynamic call on the path, for example a
+				// factory method. The refined call graph needs its body. Standard
+				// library bodies add interface calls such as io.Writer.Write that
+				// the class hierarchy fallback resolves to unrelated methods.
+				for callee := range summary.edges[id] {
+					if pkgPath := summary.packageOf[callee]; summarized[pkgPath] && !isStdlib(meta, pkgPath) {
+						candidates[pkgPath] = true
+					}
 				}
 			}
 			break
@@ -364,33 +388,7 @@ func (s *functionSummary) shortestPath(starts []string, target string, mode int)
 		if current == target {
 			return reconstructSummaryPath(previous, current)
 		}
-		next := make(map[string]bool)
-		for id := range s.edges[current] {
-			next[id] = true
-		}
-		if mode >= 1 {
-			for id := range s.references[current] {
-				next[id] = true
-			}
-		}
-		if mode >= 2 {
-			for key := range s.invokeKeys[current] {
-				for id := range s.methods[key] {
-					next[id] = true
-				}
-			}
-			for key := range s.dynamicKeys[current] {
-				for id := range s.addressTaken[key] {
-					next[id] = true
-				}
-			}
-		}
-		ids := make([]string, 0, len(next))
-		for id := range next {
-			ids = append(ids, id)
-		}
-		sort.Strings(ids)
-		for _, id := range ids {
+		for _, id := range s.successors(current, mode) {
 			if seen[id] {
 				continue
 			}
@@ -400,6 +398,89 @@ func (s *functionSummary) shortestPath(starts []string, target string, mode int)
 		}
 	}
 	return nil
+}
+
+// successors gives the sorted callees of a summary function. Mode 0 follows
+// static calls, mode 1 adds function references and mode 2 adds interface and
+// dynamic calls.
+func (s *functionSummary) successors(current string, mode int) []string {
+	next := make(map[string]bool)
+	for id := range s.edges[current] {
+		next[id] = true
+	}
+	if mode >= 1 {
+		for id := range s.references[current] {
+			next[id] = true
+		}
+	}
+	if mode >= 2 {
+		for key := range s.invokeKeys[current] {
+			for id := range s.methods[key] {
+				next[id] = true
+			}
+		}
+		for key := range s.dynamicKeys[current] {
+			for id := range s.addressTaken[key] {
+				next[id] = true
+			}
+		}
+	}
+	ids := slices.Sorted(maps.Keys(next))
+	return ids
+}
+
+func (s *functionSummary) addPackages(source string, environment []string, meta *metadata, paths map[string]bool) error {
+	for _, batch := range summaryBatches(meta, paths) {
+		if err := s.addBatch(source, environment, batch); err != nil {
+			return fmt.Errorf("build function summary: %w", err)
+		}
+		debug.FreeOSMemory()
+	}
+	return nil
+}
+
+func (s *functionSummary) reachesAll(starts []string, targets []symbolTarget) bool {
+	for _, target := range targets {
+		if len(s.shortestPath(starts, target.packagePath+"."+target.symbol, 2)) == 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// frontierPackages finds the source packages of functions that the summary
+// reaches from starts but does not describe. The calls that these functions
+// make are unknown until their packages are summarized. Standard library
+// packages are not part of the frontier because each of them leads to more
+// standard library packages and the expansion then summarizes most of the
+// standard library.
+func (s *functionSummary) frontierPackages(starts []string, summarized map[string]bool, meta *metadata) map[string]bool {
+	frontier := make(map[string]bool)
+	seen := make(map[string]bool, len(starts))
+	queue := slices.Clone(starts)
+	for _, start := range starts {
+		seen[start] = true
+	}
+	for len(queue) > 0 {
+		current := queue[0]
+		queue = queue[1:]
+		if pkgPath := s.packageOf[current]; !summarized[pkgPath] && meta.packages[pkgPath] != nil && !isStdlib(meta, pkgPath) {
+			frontier[pkgPath] = true
+		}
+		for _, id := range s.successors(current, 2) {
+			if !seen[id] {
+				seen[id] = true
+				queue = append(queue, id)
+			}
+		}
+	}
+	return frontier
+}
+
+func isStdlib(meta *metadata, pkgPath string) bool {
+	info := meta.packages[pkgPath]
+	stdlib := info != nil && info.pkg.Module == nil
+	return stdlib
 }
 
 func reconstructSummaryPath(previous map[string]string, last string) []string {
