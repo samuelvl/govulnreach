@@ -196,6 +196,7 @@ func Run(options Options, adv *advisory.Advisory) (*Result, error) {
 		if analyzeErr != nil {
 			return nil, analyzeErr
 		}
+		var linked map[string]bool
 		for _, target := range targets {
 			finding := &result.Findings[target.finding]
 			key := target.packagePath + "\x00" + target.symbol
@@ -208,6 +209,19 @@ func Run(options Options, adv *advisory.Advisory) (*Result, error) {
 			if dynamic[target.packagePath] {
 				finding.Outcome = _outcomeUnknown
 				finding.Detail = "symbol reachability could not be disproved across a dynamic, reflection, or unsafe boundary"
+				continue
+			}
+			// The call graph covers only part of the program. A symbol that the
+			// linker keeps is not proved unreachable because the linker sees all of it.
+			if linked == nil {
+				linked, err = linkedFunctions(options, targetPackages)
+				if err != nil {
+					return nil, err
+				}
+			}
+			if linkedSymbol(linked, target.packagePath, target.symbol) {
+				finding.Outcome = _outcomeUnknown
+				finding.Detail = "the linker keeps the vulnerable symbol in the binary but the call graph has no path to it"
 				continue
 			}
 			finding.Outcome = _outcomeUnreachable

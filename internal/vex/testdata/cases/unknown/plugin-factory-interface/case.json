@@ -1,0 +1,11 @@
+{
+  "description": "A plugin component reaches the vulnerable package through a factory interface that the refined call graph cannot resolve",
+  "source": ".",
+  "package": ".",
+  "expected": {
+    "status": "under_investigation",
+    "reachability": "unknown",
+    "finding_level": "symbol",
+    "finding_outcome": "unknown"
+  }
+}
