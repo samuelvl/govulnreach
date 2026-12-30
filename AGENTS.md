@@ -25,6 +25,8 @@ Follow these steps to update the Go version of this repository.
 
 ## Testing
 
+Each change to analysis results needs a behavior case. Follow `internal/vex/testdata/README.md` to add one. For a bug, make sure that the case fails before the fix.
+
 During normal work, run only the tests that the change affects and the tests that it adds. For example, run one behavior fixture:
 
 ```bash
