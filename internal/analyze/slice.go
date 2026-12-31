@@ -26,8 +26,10 @@ type functionSummary struct {
 	packageOf     map[string]string
 	methods       map[string]map[string]bool
 	invokeKeys    map[string]map[string]bool
-	addressTaken  map[string]map[string]bool
-	dynamicKeys   map[string]map[string]bool
+	conversions   map[string]map[string]bool
+	methodTypes   map[string]string
+	methodKeys    map[string]string
+	typeMethods   map[string]map[string]bool
 	invokedFields map[string]bool
 	invokedParams map[string]map[int]bool
 	targetIDs     map[string][]string
@@ -81,8 +83,12 @@ func newSummarySlice(source string, environment []string, meta *metadata, eligib
 // import a target package can still call target code through an interface or
 // a function value, for example a plugin host that starts components.
 func (s *summarySlice) expand() error {
-	for !s.summary.reachesAll(s.entries, s.targets) {
-		frontier := s.summary.frontierPackages(s.entries, s.summarized, s.meta)
+	for {
+		reached := s.summary.search(s.entries, 2)
+		if reachesAll(reached, s.targets) {
+			return nil
+		}
+		frontier := frontierPackages(reached, s.summary.packageOf, s.summarized, s.meta)
 		if len(frontier) == 0 {
 			return nil
 		}
@@ -91,7 +97,6 @@ func (s *summarySlice) expand() error {
 		}
 		maps.Copy(s.summarized, frontier)
 	}
-	return nil
 }
 
 // refine replaces the interface and dynamic calls of the functions in proved
@@ -105,14 +110,20 @@ func (s *summarySlice) refine(proved map[string]map[string]bool) error {
 func (s *summarySlice) candidates() map[string]bool {
 	summary := s.summary
 	candidates := map[string]bool{s.meta.root.PkgPath: true}
+	searches := make(map[int]map[string]string)
 	for _, target := range s.targets {
 		candidates[target.packagePath] = true
 		targetID := target.packagePath + "." + target.symbol
 		for mode := range 3 {
-			path := summary.shortestPath(s.entries, targetID, mode)
-			if len(path) == 0 {
+			previous, searched := searches[mode]
+			if !searched {
+				previous = summary.search(s.entries, mode)
+				searches[mode] = previous
+			}
+			if _, found := previous[targetID]; !found {
 				continue
 			}
+			path := reconstructSummaryPath(previous, targetID)
 			for _, id := range path {
 				if s.eligible[summary.packageOf[id]] || mode == 2 && s.meta.packages[summary.packageOf[id]] != nil {
 					candidates[summary.packageOf[id]] = true
@@ -161,8 +172,10 @@ func newFunctionSummary(targets []symbolTarget) *functionSummary {
 		packageOf:     make(map[string]string),
 		methods:       make(map[string]map[string]bool),
 		invokeKeys:    make(map[string]map[string]bool),
-		addressTaken:  make(map[string]map[string]bool),
-		dynamicKeys:   make(map[string]map[string]bool),
+		conversions:   make(map[string]map[string]bool),
+		methodTypes:   make(map[string]string),
+		methodKeys:    make(map[string]string),
+		typeMethods:   make(map[string]map[string]bool),
 		invokedFields: make(map[string]bool),
 		invokedParams: make(map[string]map[int]bool),
 		targetIDs:     make(map[string][]string),
@@ -221,6 +234,10 @@ func (s *functionSummary) addBatch(source string, environment []string, candidat
 		if fn.Signature != nil && fn.Signature.Recv() != nil {
 			key := methodSummaryKey(fn.Name(), fn.Signature)
 			addStringSet(s.methods, key, id)
+			typeKey := receiverTypeKey(fn)
+			s.methodTypes[id] = typeKey
+			s.methodKeys[id] = key
+			addStringSet(s.typeMethods, typeKey, id)
 		}
 		for _, block := range fn.Blocks {
 			for _, instruction := range block.Instrs {
@@ -251,6 +268,12 @@ func (s *functionSummary) addInstruction(caller string, fn *ssa.Function, instru
 	if value, ok := instruction.(ssa.Value); ok && strings.Contains(types.TypeString(value.Type(), packageQualifier), "unsafe.Pointer") {
 		s.addTargetValueEdges(caller, values)
 	}
+	if conversion, ok := instruction.(*ssa.MakeInterface); ok {
+		if s.conversions[caller] == nil {
+			s.conversions[caller] = make(map[string]bool)
+		}
+		addConvertedTypes(s.conversions[caller], conversion.X.Type())
+	}
 
 	call, ok := instruction.(ssa.CallInstruction)
 	if !ok {
@@ -279,8 +302,34 @@ func (s *functionSummary) addInstruction(caller string, fn *ssa.Function, instru
 	for index := range calledParameterIndexes(common.Value, fn.Params, make(map[ssa.Value]bool)) {
 		addIntSet(s.invokedParams, caller, index)
 	}
-	key := signatureSummaryKey(common.Signature())
-	addStringSet(s.dynamicKeys, caller, key)
+}
+
+// addConvertedTypes adds the named type of valueType and the named types that
+// it embeds to keys. A method of an embedded type is also a method of the
+// outer type.
+func addConvertedTypes(keys map[string]bool, valueType types.Type) {
+	valueType = types.Unalias(valueType)
+	if pointer, ok := valueType.(*types.Pointer); ok {
+		valueType = types.Unalias(pointer.Elem())
+	}
+	named, ok := valueType.(*types.Named)
+	if !ok {
+		return
+	}
+	key := namedTypeKey(named, nil)
+	if key == "" || keys[key] {
+		return
+	}
+	keys[key] = true
+	structure, ok := named.Underlying().(*types.Struct)
+	if !ok {
+		return
+	}
+	for field := range structure.Fields() {
+		if field.Embedded() {
+			addConvertedTypes(keys, field.Type())
+		}
+	}
 }
 
 func calledParameterIndexes(value ssa.Value, params []*ssa.Parameter, seen map[ssa.Value]bool) map[int]bool {
@@ -400,8 +449,6 @@ func (s *functionSummary) addFunctionReference(caller string, fn *ssa.Function) 
 	}
 	s.packageOf[id] = packagePath
 	addStringEdge(s.references, caller, id)
-	key := signatureSummaryKey(fn.Signature)
-	addStringSet(s.addressTaken, key, id)
 }
 
 func (s *functionSummary) addTargetValueEdges(caller string, values []ssa.Value) {
@@ -417,62 +464,72 @@ func (s *functionSummary) addTargetValueEdges(caller string, values []ssa.Value)
 	}
 }
 
-func (s *functionSummary) shortestPath(starts []string, target string, mode int) []string {
-	seen := make(map[string]bool)
-	previous := make(map[string]string)
-	queue := append([]string(nil), starts...)
+// search finds the functions that the summary reaches from starts and the
+// previous function of each one on a shortest path. Mode 0 follows static
+// calls, mode 1 adds function references and mode 2 adds interface calls.
+// An interface call reaches a method only after a reached function converts
+// the type of the method to an interface. A call through a function value
+// needs no edge because the function that takes the address of the called
+// function has a reference edge to it.
+func (s *functionSummary) search(starts []string, mode int) map[string]string {
+	previous := make(map[string]string, len(starts))
+	queue := slices.Clone(starts)
 	for _, start := range starts {
-		seen[start] = true
+		previous[start] = ""
 	}
-	for len(queue) > 0 {
-		current := queue[0]
-		queue = queue[1:]
-		if current == target {
-			return reconstructSummaryPath(previous, current)
-		}
-		for _, id := range s.successors(current, mode) {
-			if seen[id] {
-				continue
-			}
-			seen[id] = true
-			previous[id] = current
+	visit := func(from, id string) {
+		if _, found := previous[id]; !found {
+			previous[id] = from
 			queue = append(queue, id)
 		}
 	}
-	return nil
-}
-
-// successors gives the sorted callees of a summary function. Mode 0 follows
-// static calls, mode 1 adds function references and mode 2 adds interface and
-// dynamic calls.
-func (s *functionSummary) successors(current string, mode int) []string {
-	next := make(map[string]bool)
-	for id := range s.edges[current] {
-		next[id] = true
-	}
-	if mode >= 1 {
-		for id := range s.references[current] {
+	converted := make(map[string]bool)
+	callers := make(map[string][]string)
+	for len(queue) > 0 {
+		current := queue[0]
+		queue = queue[1:]
+		next := make(map[string]bool)
+		for id := range s.edges[current] {
 			next[id] = true
 		}
-	}
-	if callees, ok := s.proved[current]; ok && mode >= 2 {
-		for id := range callees {
-			next[id] = true
-		}
-	} else if mode >= 2 {
-		for key := range s.invokeKeys[current] {
-			for id := range s.methods[key] {
+		if mode >= 1 {
+			for id := range s.references[current] {
 				next[id] = true
 			}
 		}
-		for key := range s.dynamicKeys[current] {
-			for id := range s.addressTaken[key] {
+		if callees, ok := s.proved[current]; ok && mode >= 2 {
+			for id := range callees {
 				next[id] = true
+			}
+		} else if mode >= 2 {
+			for key := range s.invokeKeys[current] {
+				callers[key] = append(callers[key], current)
+				for id := range s.methods[key] {
+					if converted[s.methodTypes[id]] {
+						next[id] = true
+					}
+				}
+			}
+		}
+		for _, id := range slices.Sorted(maps.Keys(next)) {
+			visit(current, id)
+		}
+		if mode < 2 {
+			continue
+		}
+		for _, typeKey := range slices.Sorted(maps.Keys(s.conversions[current])) {
+			if converted[typeKey] {
+				continue
+			}
+			converted[typeKey] = true
+			for _, id := range slices.Sorted(maps.Keys(s.typeMethods[typeKey])) {
+				for _, caller := range callers[s.methodKeys[id]] {
+					visit(caller, id)
+				}
 			}
 		}
 	}
-	ids := slices.Sorted(maps.Keys(next))
-	return ids
+	return previous
 }
 
 func (s *functionSummary) addPackages(source string, environment []string, meta *metadata, paths map[string]bool) error {
@@ -485,39 +542,25 @@ func (s *functionSummary) addPackages(source string, environment []string, meta 
 	return nil
 }
 
-func (s *functionSummary) reachesAll(starts []string, targets []symbolTarget) bool {
+func reachesAll(reached map[string]string, targets []symbolTarget) bool {
 	for _, target := range targets {
-		if len(s.shortestPath(starts, target.packagePath+"."+target.symbol, 2)) == 0 {
+		if _, found := reached[target.packagePath+"."+target.symbol]; !found {
 			return false
 		}
 	}
 	return true
 }
 
-// frontierPackages finds the source packages of functions that the summary
-// reaches from starts but does not describe. The calls that these functions
-// make are unknown until their packages are summarized. Standard library
-// packages are not part of the frontier because each of them leads to more
-// standard library packages and the expansion then summarizes most of the
-// standard library.
-func (s *functionSummary) frontierPackages(starts []string, summarized map[string]bool, meta *metadata) map[string]bool {
+// frontierPackages finds the source packages of reached functions that the
+// summary does not describe. The calls that these functions make are unknown
+// until their packages are summarized. Standard library packages are not part
+// of the frontier because each of them leads to more standard library
+// packages and the expansion then summarizes most of the standard library.
+func frontierPackages(reached map[string]string, packageOf map[string]string, summarized map[string]bool, meta *metadata) map[string]bool {
 	frontier := make(map[string]bool)
-	seen := make(map[string]bool, len(starts))
-	queue := slices.Clone(starts)
-	for _, start := range starts {
-		seen[start] = true
-	}
-	for len(queue) > 0 {
-		current := queue[0]
-		queue = queue[1:]
-		if pkgPath := s.packageOf[current]; !summarized[pkgPath] && meta.packages[pkgPath] != nil && !isStdlib(meta, pkgPath) {
+	for id := range reached {
+		if pkgPath := packageOf[id]; !summarized[pkgPath] && meta.packages[pkgPath] != nil && !isStdlib(meta, pkgPath) {
 			frontier[pkgPath] = true
-		}
-		for _, id := range s.successors(current, 2) {
-			if !seen[id] {
-				seen[id] = true
-				queue = append(queue, id)
-			}
 		}
 	}
 	return frontier

@@ -1,0 +1,15 @@
+{
+  "description": "A call through an unexported function field gives a shorter summary path to every function with the same signature than the real path through a plugin host",
+  "source": ".",
+  "package": ".",
+  "expected": {
+    "status": "affected",
+    "reachability": "reachable",
+    "call_path_contains": [
+      "example.com/cases/reachable/field-function-hub/host.Run",
+      "parser.WriteJSON"
+    ],
+    "finding_level": "symbol",
+    "finding_outcome": "reachable"
+  }
+}
