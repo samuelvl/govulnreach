@@ -8,6 +8,7 @@ import (
 	"go/types"
 	"maps"
 	"os/exec"
+	"runtime/debug"
 	"slices"
 	"sort"
 	"strings"
@@ -464,10 +465,15 @@ func analyzeSymbols(options Options, meta *metadata, targetPackages map[string]b
 	callbacks := slice.callbacks()
 	var linked map[string]bool
 	for {
+		// Each round builds a large program and then keeps only small results.
+		// Without a collection here, the garbage of a round raises the peak
+		// memory of the next round.
+		debug.FreeOSMemory()
 		candidate, err := analyzeCandidates(options, meta, candidates, callbacks, targetPackages)
 		if err != nil {
 			return nil, err
 		}
+		debug.FreeOSMemory()
 		unknown := false
 		kept := make(map[string]bool)
 		for _, target := range targets {
